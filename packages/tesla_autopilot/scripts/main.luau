@@ -182,6 +182,14 @@ if vise.exports ~= nil and vise.exports.provide ~= nil then
         Config.set("cruise.kmh", kmh)
         return Config.get("cruise.kmh")
     end)
+    pcall(vise.exports.provide, "tesla_autopilot.set_destination", function(x, y, z)
+        if type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then
+            return false
+        end
+        -- Unpacked f32 ABI for HUD::_SET_NEW_WAYPOINT_AT_COORD (1.0.2.1).
+        local ok = Core.call("HUD::_SET_NEW_WAYPOINT_AT_COORD", "f32,f32,f32,i32->", x, y, z, 0)
+        return ok
+    end)
 end
 
 Config.load()

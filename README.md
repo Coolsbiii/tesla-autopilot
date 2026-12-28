@@ -18,7 +18,7 @@ Nothing edits a game file. Every effect goes through VISE's Lua API and the game
 - **Fail-soft fallback** — when no road node answers (off the grid, sparse area), the controller flies straight ahead on the current heading for the lookahead distance instead of giving up. A stuck car (stopped 8 s with a task on) replans, and after 18 s it disengages cleanly. The planner remembers the last node it targeted and drops branches on it, so a dead end cannot make it ping-pong between two nodes.
 - **Clean exit** — disengaging or unloading clears the driving task from the ped and stops the GPS route slot. The mod also broadcasts `tesla_autopilot:engaged` / `tesla_autopilot:disengaged` / `tesla_autopilot:log` on VISE's event bus for other scripts.
 
-All settings persist through VISE storage across restarts. Other scripts can drive the mod through exports: `tesla_autopilot.engage`, `tesla_autopilot.disengage`, `tesla_autopilot.status`, `tesla_autopilot.cruise`.
+All settings persist through VISE storage across restarts. Other scripts can drive the mod through exports: `tesla_autopilot.engage`, `tesla_autopilot.disengage`, `tesla_autopilot.status`, `tesla_autopilot.cruise`, `tesla_autopilot.set_destination(x, y, z)` (sets the map pin the autopilot navigates to).
 
 ## Requirements
 

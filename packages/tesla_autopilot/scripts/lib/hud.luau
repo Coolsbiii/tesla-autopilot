@@ -425,7 +425,8 @@ function Menu.draw_hud()
         text_px(px + 22.0 * s, row_y, hint, 11.0 * s, 0.62, 0.66, 0.76, 0.9, 1.0, 0)
     end
     local foot_y = py + ph - 24.0 * s
-    text_px(px + 22.0 * s, foot_y, "Alt+Q HUD  ·  Alt+Z / Alt+M speed  ·  Alt+V traffic", 10.0 * s, 0.48, 0.52, 0.60, 0.9, 0.0, 0)
+    local foot_mode = string.upper(tostring(hud.road_mode or "idle"))
+    text_px(px + 22.0 * s, foot_y, string.format("ROAD %s  ·  Alt+Q HUD  ·  Alt+Z / Alt+M speed", foot_mode), 10.0 * s, 0.48, 0.52, 0.60, 0.9, 0.0, 0)
 
     -- Top-right navigation card (turn arrow, distance, ETA).
     if hud.dest_dist ~= nil then
