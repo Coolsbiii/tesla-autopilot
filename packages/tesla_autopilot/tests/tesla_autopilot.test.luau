@@ -96,6 +96,16 @@ T.test("traffic picks the nearest car ahead in lane and brakes for it", function
     -- Corners cap cruise speed.
     T.truthy(Plan.corner_speed(16.0, 1.2) < 16.0)
     T.near(Plan.corner_speed(16.0, 0.0), 16.0, 0.001)
+
+    -- Loop avoidance drops branches on already-visited nodes and keeps the
+    -- original list when everything would be dropped.
+    local visited = { { x = 0.0, y = 20.0 } }
+    local on_visited = { x = 0.0, y = 21.0 }
+    local fresh = { x = 30.0, y = 20.0 }
+    local filtered = Plan.filter_visited({ on_visited, fresh }, visited, 5.0)
+    T.equal(#filtered, 1)
+    T.equal(filtered[1], fresh)
+    T.equal(#Plan.filter_visited({ on_visited }, visited, 5.0), 1)
 end)
 
 T.test("fake the player ped, the car and the world", function()

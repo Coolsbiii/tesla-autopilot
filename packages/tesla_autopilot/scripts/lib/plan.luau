@@ -95,6 +95,33 @@ end
 Plan.LANE_HALF_WIDTH_M = 2.4
 Plan.MIN_GAP_M = 4.5
 
+-- Drops candidates that sit on any recently visited node (loop avoidance while
+-- navigating). Keeps the original list when everything was filtered, so a
+-- small roundabout still has a branch to pick.
+function Plan.filter_visited(cands, visited, radius)
+    if visited == nil or #visited == 0 then
+        return cands
+    end
+    local r = radius or 5.0
+    local out = {}
+    for _, cand in ipairs(cands) do
+        local seen = false
+        for _, v in ipairs(visited) do
+            if Plan.dist2d(cand.x, cand.y, v.x, v.y) < r then
+                seen = true
+                break
+            end
+        end
+        if not seen then
+            out[#out + 1] = cand
+        end
+    end
+    if #out == 0 then
+        return cands
+    end
+    return out
+end
+
 -- Picks the closest vehicle ahead inside our lane corridor.
 function Plan.lead(vehicles)
     local best = nil
@@ -115,7 +142,7 @@ function Plan.limit(ours_mps, lead, follow_dist)
         return nil, false
     end
     local gap = lead.fwd
-    if gap <= Plan.MIN_GAP_M then
+    if gap <= Plan.MIN_GAP_M + 0.75 then
         return 0.0, ours_mps > 0.8
     end
     local span = math.max(follow_dist - Plan.MIN_GAP_M, 1.0)

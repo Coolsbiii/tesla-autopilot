@@ -97,11 +97,16 @@ function Nav.without_previous(cands, previous)
 end
 
 -- Chooses the next node to drive to, from a starting node.
-function Nav.next_node(from_node, destination, previous)
+-- `previous` is the node we came from (no U-turns); `visited` is the recent
+-- node history while navigating (no loops).
+function Nav.next_node(from_node, destination, previous, visited)
     if from_node == nil then
         return nil
     end
     local cands = Nav.without_previous(Nav.candidates_from_node(from_node), previous)
+    if visited ~= nil and #visited > 0 then
+        cands = Plan.filter_visited(cands, visited, Nav.VISITED_M)
+    end
     return Plan.pick(cands, destination)
 end
 

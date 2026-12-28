@@ -116,6 +116,7 @@ install.ps1                   copies the package into a runner folder
 
 ## Changelog
 
+- **1.1.1** — loop avoidance on destination trips (recent road nodes are remembered and skipped, history resets on a new pin); arrival pull-over: the last few metres aim at the shoulder beside the road node when that spot stays inside the arrive radius; standstill gap widened to 0.75 m so a close lead car is a clean stop; plan test for the visited filter.
 - **1.1.0** — pure planning module `plan.luau` (branch scoring, lane point, traffic lead/limit, corner cap, compass) with the tests driving it directly; planner remembers the last road node so a dead end cannot ping-pong; HUD additions: Tesla T mark, heading compass readout, gear D/R/P from the signed speed vector, top-right navigation card with live turn arrow (straight/left/right), pulsing `KEEP HANDS READY` nag after 30 s engaged; cruise changes logged; `tesla_autopilot:*` events emitted on VISE's event bus.
 - **1.0.0** — first release: Autopilot engage/disengage on Alt+P, road-node pure-pursuit steering with branch scoring, cruise speed with corner slowdown, traffic-aware braking off the VISE vehicle pool, map-waypoint navigation with GPS route + arrival stop, Tesla-style HUD (top-down car, lane lines, projected vehicles, speed cluster, cruise, autosteer bar, distance/ETA, state pill), overlay settings window, vise-menu page, storage persistence, exports, offline tests and CI.
 

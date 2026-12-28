@@ -27,6 +27,7 @@ Drive.REVALIDATE_S = 2.0 -- re-check the target against the road every so often
 Drive.STUCK_MIN_SPEED_MPS = 0.30
 Drive.STUCK_GIVE_UP_S = 18.0
 Drive.NAG_AFTER_S = 30.0 -- "hands on the wheel" nag, like the real thing
+Drive.VISITED_MAX = 24 -- recent road nodes kept for loop avoidance
 
 Drive.info = {
     engaged = false,
@@ -67,6 +68,8 @@ local revalidate_in = 0.0
 local stuck_time = 0.0
 local stuck_replanned = false
 local prev_choice = nil -- the last road node we targeted, to avoid U-turns
+local visited = {} -- recent road nodes on this destination trip
+local dest_key = nil
 local engaged_s = 0.0
 local nagged = false
 local vehicles = {}
@@ -99,6 +102,8 @@ local function reset_runtime()
     stuck_time = 0.0
     stuck_replanned = false
     prev_choice = nil
+    visited = {}
+    dest_key = nil
     engaged_s = 0.0
     nagged = false
     vehicles = {}
@@ -118,19 +123,36 @@ end
 -- Replans the next target point from the current position.
 -- Returns target table, kind ("node" | "dest" | "free") and replan reason.
 local function replan(px, py, pz, ph, speed, destination)
-    -- Right at the destination: aim straight at it.
+    -- Right at the destination: pull over to the shoulder beside the road if
+    -- that spot is still inside the arrive radius, otherwise aim straight at
+    -- the pin.
     if destination ~= nil and Core.dist2d(px, py, destination.x, destination.y) < 26.0 then
-        local h = Core.bearing(px, py, destination.x, destination.y)
-        return { x = destination.x, y = destination.y, z = destination.z, h = h }, "dest"
+        local tx, ty, tz = destination.x, destination.y, destination.z
+        local dnode = Core.nearest_road_node(destination.x, destination.y, destination.z)
+        if dnode ~= nil then
+            local sx, sy, sz = Plan.lane_point(dnode, get("lane.offset") + 1.1)
+            if Core.dist2d(sx, sy, destination.x, destination.y) < get("arrive.radius") - 1.5 then
+                tx, ty, tz = sx, sy, sz
+            end
+        end
+        local h = Core.bearing(px, py, tx, ty)
+        return { x = tx, y = ty, z = tz, h = h }, "dest"
     end
     local node = Nav.node_ahead(px, py, pz, ph, 8.0)
     if node == nil then
         node = Core.nearest_road_node(px, py, pz)
     end
     if node ~= nil then
-        local next_node = Nav.next_node(node, destination, prev_choice)
+        local history = if destination ~= nil then visited else nil
+        local next_node = Nav.next_node(node, destination, prev_choice, history)
         if next_node ~= nil then
             prev_choice = next_node
+            if destination ~= nil then
+                visited[#visited + 1] = next_node
+                if #visited > Drive.VISITED_MAX then
+                    table.remove(visited, 1)
+                end
+            end
             return next_node, "node"
         end
         -- No branch found (dead end or sparse grid): keep heading to the node.
@@ -202,6 +224,15 @@ local function run_control(ped, veh, px, py, pz, ph, speed)
         wp = Core.read_waypoint()
     end
     dest = wp
+    if dest ~= nil then
+        -- A new pin clears the loop-avoidance history (coarse 5 m cell so a
+        -- jittering read does not reset the route every tick).
+        local key = string.format("%d,%d", math.floor(dest.x / 5.0), math.floor(dest.y / 5.0))
+        if key ~= dest_key then
+            dest_key = key
+            visited = {}
+        end
+    end
     if dest ~= nil and not gps_route_on then
         gps_route_on = Nav.show_route(dest)
     elseif dest == nil and gps_route_on then
