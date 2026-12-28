@@ -1,0 +1,73 @@
+name: Mod tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mod-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run the mod's tests against VISE's fake game
+        uses: letilav0/VISE/.github/actions/mod-test@main
+        with:
+          path: packages/tesla_autopilot
+          junit: reports/mod-tests.xml
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mod-test-report
+          path: reports/
+          if-no-files-found: ignore
+
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Clone VISE for the static validator
+        run: git clone --depth 1 https://github.com/letilav0/VISE.git "$RUNNER_TEMP/VISE"
+      - name: Stage the package as a flat scripts folder for the validator
+        run: |
+          mkdir -p "$RUNNER_TEMP/modcheck/scripts/lib"
+          cp -r packages/tesla_autopilot/scripts/. "$RUNNER_TEMP/modcheck/scripts/"
+          cp "$RUNNER_TEMP/VISE/scripts/lib/menu_bridge.luau" "$RUNNER_TEMP/modcheck/scripts/lib/"
+          find "$RUNNER_TEMP/modcheck/scripts" -name '*.luau' -exec sed -i 's|require("@/|require("|g' {} +
+      - name: Validate Luau scripts against the 1.0.2.1 native catalog
+        run: python3 "$RUNNER_TEMP/VISE/scripts/validate-luau-scripts.py" "$RUNNER_TEMP/modcheck/scripts" --strict
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [mod-tests, validate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package Tesla-Autopilot.zip
+        run: |
+          mkdir -p dist/packages
+          cp -r packages/tesla_autopilot dist/packages/
+          cp install.ps1 dist/
+          cd dist
+          zip -r ../Tesla-Autopilot.zip packages install.ps1
+      - name: Publish to the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "Tesla Autopilot latest" --notes "Latest Tesla Autopilot package for Vodka Continued. Download Tesla-Autopilot.zip, extract it into your Vodka Continued runner folder (so packages/tesla_autopilot sits beside vodka-continued.exe), then switch it on under Mods."
+          gh release upload latest Tesla-Autopilot.zip --clobber
