@@ -56,6 +56,11 @@ local function do_toggle_engage(player)
         toast("Get in a vehicle first.")
         return
     end
+    local driver = Core.driver_of(veh)
+    if driver ~= nil and driver ~= player then
+        toast("Take the driver seat first.")
+        return
+    end
     if Drive.engage(player, veh) then
         return
     end

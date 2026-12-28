@@ -183,6 +183,18 @@ function Core.vehicle_of(ped)
     return veh
 end
 
+-- The ped sitting in the driver's seat (seat -1), or nil when the read fails.
+function Core.driver_of(veh)
+    if veh == nil then
+        return nil
+    end
+    local ok, ped = Core.call("VEHICLE::GET_PED_IN_VEHICLE_SEAT", "h,i32->h", veh, -1)
+    if not ok or not Core.valid_handle(ped) then
+        return nil
+    end
+    return ped
+end
+
 -- ---------------------------------------------------------------------------
 -- Road node + ground queries (call inside vise.on_tick)
 -- ---------------------------------------------------------------------------
