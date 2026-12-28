@@ -410,6 +410,9 @@ function Menu.draw_hud()
         local fillx = if dir_left then sx else sx + sw - fillw
         vise.ui.draw_rect(fillx, sy, fillw, sh, accent_r, accent_g, accent_b, 0.95, 2.0 * s)
     end
+    if hud.lead_gap ~= nil then
+        text_px(rcx, sy + 10.0 * s, string.format("TACC  %.0f m", hud.lead_gap), 10.0 * s, 1.0, 0.72, 0.20, 0.95, 1.0, 2)
+    end
 
     -- Destination row.
     local row_y = py + ph - 44.0 * s

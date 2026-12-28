@@ -190,6 +190,32 @@ end
 -- Closest road node to a point: returns { x, y, z, h } or nil.
 -- 1.0.2.1 layout: (x, y, z, Vector3* outPosition, float* outHeading, p5).
 -- The two out pointers are Luau buffers (vise.native.call aligns them).
+-- A position outside the playable Leonida bounds (VISE RE doc: X -10156..4712,
+-- Y -8574..10742) is a garbled read, not a node: such a point is refused
+-- instead of being driven to.
+Core.WORLD_X_MIN = -10156.0
+Core.WORLD_X_MAX = 4712.0
+Core.WORLD_Y_MIN = -8574.0
+Core.WORLD_Y_MAX = 10742.0
+Core.WORLD_Z_MIN = -200.0
+Core.WORLD_Z_MAX = 2000.0
+
+function Core.in_world(x, y, z)
+    if not (Core.finite(x) and Core.finite(y) and Core.finite(z)) then
+        return false
+    end
+    if x < Core.WORLD_X_MIN or x > Core.WORLD_X_MAX then
+        return false
+    end
+    if y < Core.WORLD_Y_MIN or y > Core.WORLD_Y_MAX then
+        return false
+    end
+    if z < Core.WORLD_Z_MIN or z > Core.WORLD_Z_MAX then
+        return false
+    end
+    return true
+end
+
 function Core.nearest_road_node(x, y, z)
     if not Core.natives() then
         return nil
@@ -217,6 +243,9 @@ function Core.nearest_road_node(x, y, z)
         return nil
     end
     if nx == 0.0 and ny == 0.0 and nz == 0.0 then
+        return nil
+    end
+    if not Core.in_world(nx, ny, nz) then
         return nil
     end
     return { x = nx, y = ny, z = nz, h = Core.normalize(nh) }

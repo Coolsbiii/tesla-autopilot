@@ -90,6 +90,17 @@ install.ps1                   copies the package into a runner folder
 - Road-node probing relies on `PATH::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING` returning a position + road heading into the two Luau buffers passed to it (`v3,buf,buf,i32->b`). If a build answers false or zeros, the controller logs nothing dramatic and uses the straight-ahead fallback; the HUD's road mode shows `free` instead of `node`.
 - The route planner is greedy (one road node ahead, scored by straightness and distance to the waypoint), not a full A* over the whole road graph: it handles normal streets and turns toward the pin, but a maze of one-way alleys or a divided highway can send it looping.
 - The mod uses the game's own driving task; the game still decides crash physics. Traffic-aware braking only looks at vehicles in your lane corridor (2.4 m half-width) inside 80 m.
+- Road-node positions outside the playable map bounds (X -10156..4712, Y -8574..10742, Z -200..2000) are refused as garbled reads, so a bad out-pointer cannot send the car across the ocean.
+
+## Troubleshooting
+
+| What you see | What it means | Fix |
+| --- | --- | --- |
+| Alt+P says "Get in a vehicle first." | No vehicle handle from your ped. | Sit in the driver seat, wait a second, press again. |
+| HUD road mode reads `free` on open road | `PATH::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING` answered false or a position outside the map. | The car falls back to straight-ahead steering; check the VISE log for `tesla_autopilot:` lines. |
+| Car stops at a wall / ped, then quits | Stuck 8 s → one replan, 18 s → disengage. | Steer round the obstacle and press Alt+P again. |
+| No map route line | `VISE::_START_GPS_ROUTE` refused (older VISE or mission slot busy). | Navigation still works; the distance/ETA card stays live. |
+| HUD missing | `hud.show` off or overlay unavailable. | Alt+Q, or F4 → Extensions → Tesla Autopilot → Tesla HUD. |
 - Road-node scanning uses the `buf` out-pointer support added to VISE's Luau native call (ABI 1.1). On a VISE older than that, the call fails cleanly and the car uses the straight-ahead fallback.
 
 ## First-run checklist
