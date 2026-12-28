@@ -25,6 +25,7 @@ local key_nav = bind("L", { alt = true })
 local key_clear = bind("C", { alt = true })
 local key_hud = bind("Q", { alt = true })
 local key_traffic = bind("V", { alt = true })
+local key_profile = bind("B", { alt = true })
 local key_speed_down = bind("Z", { alt = true })
 local key_speed_up = bind("M", { alt = true })
 
@@ -82,6 +83,12 @@ local function do_cruise(delta)
     cruise_toast()
 end
 
+local function do_profile(index)
+    local prof = Config.set_profile(index)
+    Core.log("profile " .. tostring(prof.id))
+    toast("Drive profile: " .. tostring(prof.label))
+end
+
 -- Events from the driving brain: log lines and toasts.
 Drive.on_event = function(name, payload)
     if name == "engaged" then
@@ -118,6 +125,15 @@ local actions = {
     clear_dest = function()
         do_clear_waypoint()
     end,
+    profile1 = function()
+        do_profile(1)
+    end,
+    profile2 = function()
+        do_profile(2)
+    end,
+    profile3 = function()
+        do_profile(3)
+    end,
 }
 
 -- vise-menu page hooks (called from Menu.poll on a tick).
@@ -135,6 +151,12 @@ Menu.on.set_nav = function(on)
 end
 Menu.on.engage_toggle = function()
     do_toggle_engage(Core.player_ped())
+end
+Menu.on.profile_cycle = function()
+    do_profile(nil)
+end
+Menu.on.profile_set = function(index)
+    do_profile(index)
 end
 Menu.on.cruise_down = function()
     do_cruise(-Config.CRUISE_STEP_KMH)
@@ -214,6 +236,9 @@ local function publish_hud()
     dst.turn = src.turn
     dst.nag = src.nag
     dst.engaged_s = src.engaged_s
+    dst.trip_m = src.trip_m
+    dst.trip_top_kmh = src.trip_top_kmh
+    dst.profile = src.profile
     dst.road_mode = src.road_mode
     dst.dest = src.dest
     dst.dest_dist = src.dest_dist
@@ -264,6 +289,9 @@ vise.on_tick(function(dt)
     if key_traffic() then
         local on = Config.toggle("traffic.aware")
         toast("Traffic-aware braking " .. (if on then "ON" else "OFF"))
+    end
+    if key_profile() then
+        do_profile(nil)
     end
     if key_speed_down() then
         do_cruise(-Config.CRUISE_STEP_KMH)

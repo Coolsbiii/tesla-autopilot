@@ -30,6 +30,9 @@ Menu.hud = {
     turn = "straight",
     nag = false,
     engaged_s = 0.0,
+    trip_m = 0.0,
+    trip_top_kmh = 0.0,
+    profile = "STANDARD",
     road_mode = "idle",
     dest = nil,
     dest_dist = nil,
@@ -85,6 +88,9 @@ if ok_bridge and MenuBridge ~= nil then
 
     page:add_action("engage", "Engage / disengage (Alt+P)", "Start or stop Autopilot in the vehicle you are sitting in.", function()
         call_hook("engage_toggle")
+    end)
+    page:add_action("profile_cycle", "Cycle drive profile (Alt+B)", "Chill / Standard / Sport: cornering speed and follow distance.", function()
+        call_hook("profile_cycle")
     end)
     page:add_action("cruise_down", "Cruise speed -5 (Alt+Z)", "Drop the autopilot cruise speed by 5 km/h.", function()
         call_hook("cruise_down")
@@ -151,10 +157,11 @@ local function draw_window()
     vise.ui.window("Tesla Autopilot", function()
         local info = Menu.hud
         vise.ui.text(string.format("State: %s   Speed: %.0f km/h", info.status, info.speed_kmh))
-        vise.ui.text(string.format("Cruise: %.0f km/h   Road: %s", info.cruise_kmh, info.road_mode))
+        vise.ui.text(string.format("Cruise: %.0f km/h   Road: %s   Profile: %s", info.cruise_kmh, info.road_mode, info.profile or "STANDARD"))
         if info.dest_dist ~= nil then
             vise.ui.text(string.format("Destination: %.0f m   ETA: %.0f s", info.dest_dist, info.eta_s or 0.0))
         end
+        vise.ui.text(string.format("Trip: %.2f km   Top: %.0f km/h", (info.trip_m or 0.0) / 1000.0, info.trip_top_kmh or 0.0))
         vise.ui.separator()
         vise.ui.text("Autopilot")
         slider("cruise.kmh", "Cruise speed (km/h)", 20.0, 180.0, getv)
@@ -184,7 +191,19 @@ local function draw_window()
         if vise.ui.button("Clear map waypoint (Alt+C)") then
             Menu.queue_action("clear_dest")
         end
-    end, { x = 880, y = 120, w = 380, h = 520, bg = { 0.03, 0.04, 0.06, 0.95 } })
+        vise.ui.text("Drive profile")
+        if vise.ui.button("Chill") then
+            Menu.queue_action("profile1")
+        end
+        vise.ui.same_line()
+        if vise.ui.button("Standard") then
+            Menu.queue_action("profile2")
+        end
+        vise.ui.same_line()
+        if vise.ui.button("Sport") then
+            Menu.queue_action("profile3")
+        end
+    end, { x = 880, y = 120, w = 380, h = 560, bg = { 0.03, 0.04, 0.06, 0.95 } })
 end
 
 if vise.ui ~= nil and vise.ui.on_menu ~= nil then
@@ -245,6 +264,30 @@ local function draw_vehicle_box(cx, cy, s, lead_flag)
     end
     vise.ui.draw_rect(bx, by, bw, bh, r, g, b, 0.22, 6.0 * s)
     rect_outline(bx, by, bw, bh, r, g, b, 0.85, 6.0 * s, 1.5)
+end
+
+-- Steering wheel icon: a ring with three spokes, turned by the steering
+-- error so the wheel visibly follows the road.
+local function draw_wheel(cx, cy, r, angle, engaged, cr, cg, cb)
+    local segments = 18
+    local prev_x, prev_y = nil, nil
+    for i = 0, segments do
+        local a = (i / segments) * math.pi * 2.0
+        local px = cx + math.cos(a) * r
+        local py = cy + math.sin(a) * r
+        if prev_x ~= nil then
+            vise.ui.draw_line(prev_x, prev_y, px, py, cr, cg, cb, 0.90, 2.5)
+        end
+        prev_x, prev_y = px, py
+    end
+    for i = 0, 2 do
+        local a = angle + (i / 3.0) * math.pi * 2.0
+        vise.ui.draw_line(cx, cy, cx + math.cos(a) * r * 0.82, cy + math.sin(a) * r * 0.82, cr, cg, cb, 0.90, 2.5)
+    end
+    vise.ui.draw_rect(cx - r * 0.20, cy - r * 0.20, r * 0.40, r * 0.40, cr, cg, cb, 0.95, r * 0.20)
+    if not engaged then
+        vise.ui.draw_rect(cx - r * 0.5, cy - 1.0, r, 2.0, 0.30, 0.34, 0.42, 0.9, 1.0)
+    end
 end
 
 -- Turn arrow for the navigation card: straight up, bend left, bend right.
@@ -312,6 +355,8 @@ function Menu.draw_hud()
     vise.ui.draw_rect(pill_x, pill_y, pill_w, pill_h, pr, pg, pb, 0.90, 12.0 * s)
     local label = if engaged then string.upper(hud.status) else "STANDBY"
     text_px(pill_x + pill_w * 0.5, pill_y + 5.0 * s, label, 11.0 * s, 1.0, 1.0, 1.0, 0.96, 2.0, 1)
+    -- Steering wheel icon between wordmark and pill, turning with the error.
+    draw_wheel(px + 208.0 * s, py + 22.0 * s, 12.0 * s, (hud.steer_error or 0.0) * 2.4, engaged, accent_r, accent_g, accent_b)
 
     -- Driving scene: top-down road with the ego car at the bottom.
     local cx = px + pw * 0.5
@@ -426,7 +471,23 @@ function Menu.draw_hud()
     end
     local foot_y = py + ph - 24.0 * s
     local foot_mode = string.upper(tostring(hud.road_mode or "idle"))
-    text_px(px + 22.0 * s, foot_y, string.format("ROAD %s  ·  Alt+Q HUD  ·  Alt+Z / Alt+M speed", foot_mode), 10.0 * s, 0.48, 0.52, 0.60, 0.9, 0.0, 0)
+    local foot
+    if engaged then
+        local top = hud.trip_top_kmh or 0.0
+        if use_mph then
+            top = top * 0.621371
+        end
+        foot = string.format(
+            "TRIP %.2f km  ·  MAX %.0f  ·  %s  ·  %s",
+            (hud.trip_m or 0.0) / 1000.0,
+            top,
+            tostring(hud.profile or "STANDARD"),
+            foot_mode
+        )
+    else
+        foot = string.format("ALT+P ENGAGE  ·  ALT+B PROFILE  ·  ROAD %s", foot_mode)
+    end
+    text_px(px + 22.0 * s, foot_y, foot, 10.0 * s, 0.48, 0.52, 0.60, 0.9, 0.0, 0)
 
     -- Top-right navigation card (turn arrow, distance, ETA).
     if hud.dest_dist ~= nil then

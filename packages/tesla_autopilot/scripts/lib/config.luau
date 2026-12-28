@@ -4,6 +4,8 @@
 
 local Config = {}
 
+local Plan = require("@/plan")
+
 local DEFAULTS = {
     ["cruise.kmh"] = 60.0,
     ["follow.distance"] = 18.0,
@@ -15,7 +17,7 @@ local DEFAULTS = {
     ["hud.show"] = true,
     ["hud.mph"] = false,
     ["hud.scale"] = 1.00,
-    ["drive.navigate"] = false,
+    ["drive.profile"] = 2.0, -- 1 chill, 2 standard, 3 sport
 }
 
 local values = {}
@@ -109,6 +111,23 @@ function Config.step_cruise(delta_kmh)
     local next_kmh = Config.clamp_cruise(Config.get("cruise.kmh") + delta_kmh)
     Config.set("cruise.kmh", next_kmh)
     return next_kmh
+end
+
+-- The active drive profile table ({ id, label, corner, follow }).
+function Config.profile()
+    local prof = Plan.profile(Config.get("drive.profile"))
+    return prof
+end
+
+-- Set or cycle the drive profile: Config.set_profile(n) or no arg to cycle.
+function Config.set_profile(index)
+    local _, idx = Plan.profile(index)
+    if index == nil then
+        local _, cur = Plan.profile(Config.get("drive.profile"))
+        idx = (cur % #Plan.PROFILES) + 1
+    end
+    Config.set("drive.profile", idx)
+    return Config.profile()
 end
 
 return Config

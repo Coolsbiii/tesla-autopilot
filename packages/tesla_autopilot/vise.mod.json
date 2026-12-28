@@ -2,7 +2,7 @@
   "schema": "vise.mod.v1",
   "id": "tesla_autopilot",
   "name": "Tesla Autopilot",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "entry": "scripts/main.luau",
   "load_order": 0
 }

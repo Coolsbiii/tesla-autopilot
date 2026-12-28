@@ -168,4 +168,21 @@ function Plan.compass(h)
     return COMPASS[idx]
 end
 
+-- Drive profiles: how hard the car corners and how far it hangs back.
+-- `corner` scales the cornering speed cap, `follow` scales the follow
+-- distance (the gap kept to a lead car at a stop).
+Plan.PROFILES = {
+    { id = "chill", label = "CHILL", corner = 0.85, follow = 1.25 },
+    { id = "standard", label = "STANDARD", corner = 1.00, follow = 1.00 },
+    { id = "sport", label = "SPORT", corner = 1.12, follow = 0.80 },
+}
+
+function Plan.profile(id)
+    local idx = math.floor(tonumber(id) or 2)
+    if idx < 1 or idx > #Plan.PROFILES then
+        idx = 2
+    end
+    return Plan.PROFILES[idx], idx
+end
+
 return Plan

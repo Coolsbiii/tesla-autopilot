@@ -42,6 +42,9 @@ Drive.info = {
     turn = "straight",
     nag = false,
     engaged_s = 0.0,
+    trip_m = 0.0,
+    trip_top_kmh = 0.0,
+    profile = "STANDARD",
     x = 0.0,
     y = 0.0,
     z = 0.0,
@@ -72,6 +75,8 @@ local visited = {} -- recent road nodes on this destination trip
 local dest_key = nil
 local engaged_s = 0.0
 local nagged = false
+local trip_m = 0.0
+local trip_top_kmh = 0.0
 local vehicles = {}
 local lead = nil
 local gps_route_on = false
@@ -106,6 +111,8 @@ local function reset_runtime()
     dest_key = nil
     engaged_s = 0.0
     nagged = false
+    trip_m = 0.0
+    trip_top_kmh = 0.0
     vehicles = {}
     lead = nil
 end
@@ -287,12 +294,14 @@ local function run_control(ped, veh, px, py, pz, ph, speed)
     local bearing = Core.bearing(px, py, tx, ty)
     local err = Core.angle_delta(ph, bearing)
 
-    -- Speed: cruise set point, cornering cap, then traffic cap.
+    -- Speed: cruise set point, cornering cap (scaled by drive profile), then
+    -- traffic cap (follow distance scaled by drive profile).
+    local prof = Config.profile()
     local cruise = Config.cruise_mps()
-    local want = Traffic.corner_speed(cruise, err)
+    local want = Traffic.corner_speed(cruise, err) * prof.corner
     local brake = false
     if get("traffic.aware") and lead ~= nil then
-        local cap, lead_brake = Traffic.limit(speed, lead, get("follow.distance"))
+        local cap, lead_brake = Traffic.limit(speed, lead, get("follow.distance") * prof.follow)
         if cap ~= nil and cap < want then
             want = cap
         end
@@ -431,6 +440,14 @@ function Drive.tick(ped, veh, step)
     engaged_s += step
     info.engaged_s = engaged_s
     info.nag = engaged_s >= Drive.NAG_AFTER_S
+    -- Trip meters: distance driven under autopilot and the fastest seen.
+    trip_m += speed * step
+    if info.speed_kmh > trip_top_kmh then
+        trip_top_kmh = info.speed_kmh
+    end
+    info.trip_m = trip_m
+    info.trip_top_kmh = trip_top_kmh
+    info.profile = Config.profile().label
     if info.nag and not nagged then
         nagged = true
         event("log", "hands on the wheel")
