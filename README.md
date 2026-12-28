@@ -12,11 +12,11 @@ Nothing edits a game file. Every effect goes through VISE's Lua API and the game
 - **Navigate to your map waypoint (Alt+L, on by default)** — put a pin on the map (the game's own waypoint), engage, and the autopilot prefers the road branch that gets you closer to the pin, draws the route in GPS slot 2, shows distance + ETA, and when it gets close it brakes to the mark (`TASK::TASK_VEHICLE_TEMP_ACTION` 27) and ends the trip with "Destination reached." Turn Alt+L off to just cruise the roads.
 - **Traffic-aware cruise (Alt+V)** — reads the vehicle pool through VISE's own pool builtins (no raw memory), projects every nearby vehicle into your car's frame, finds the closest car in your lane ahead, caps your speed behind it and brakes when the gap closes. The lead car is highlighted amber in the visualisation and a gap bar fills under it.
 - **Cruise speed (Alt+Z / Alt+M)** — 20–180 km/h in 5 km/h steps, saved between sessions. Corners lower the target speed automatically from the steering error.
-- **Tesla HUD (Alt+Q)** — a dark glass panel bottom-left with a top-down driving scene: lane lines that turn blue while Autosteer is active, your car drawn from rounded panels with a light bar, every nearby vehicle as an outlined box in its real relative position, a speed cluster (big speed, gear, cruise set speed, autosteer bar), destination distance + ETA, and a top-centre `AUTOPILOT · DRIVING` pill. mph or km/h switchable.
+- **Tesla HUD (Alt+Q)** — a dark glass panel bottom-left with a Tesla-style T mark, a top-down driving scene: lane lines that turn blue while Autosteer is active, your car drawn from rounded panels with a light bar, every nearby vehicle as an outlined box in its real relative position, a speed cluster (big speed, gear D/R/P, cruise set speed, autosteer bar, heading compass point), destination distance + ETA, and a top-centre `AUTOPILOT · DRIVING` pill. A top-right **navigation card** appears with a live turn arrow (straight / left / right from the steering error), distance and ETA. After 30 s engaged the banner pulses amber `KEEP HANDS READY`. mph or km/h switchable.
 - **Overlay window** — a **Tesla Autopilot** window in VISE's overlay menu with real sliders for cruise speed, follow distance, lane offset, lookahead, arrive radius and HUD scale, the toggles and the buttons.
 - **vise-menu page** — **F4 → Extensions & Custom Menus → Tesla Autopilot** with the toggles and actions.
-- **Fail-soft fallback** — when no road node answers (off the grid, sparse area), the controller flies straight ahead on the current heading for the lookahead distance instead of giving up. A stuck car (stopped 8 s with a task on) replans, and after 18 s it disengages cleanly.
-- **Clean exit** — disengaging or unloading clears the driving task from the ped and stops the GPS route slot.
+- **Fail-soft fallback** — when no road node answers (off the grid, sparse area), the controller flies straight ahead on the current heading for the lookahead distance instead of giving up. A stuck car (stopped 8 s with a task on) replans, and after 18 s it disengages cleanly. The planner remembers the last node it targeted and drops branches on it, so a dead end cannot make it ping-pong between two nodes.
+- **Clean exit** — disengaging or unloading clears the driving task from the ped and stops the GPS route slot. The mod also broadcasts `tesla_autopilot:engaged` / `tesla_autopilot:disengaged` / `tesla_autopilot:log` on VISE's event bus for other scripts.
 
 All settings persist through VISE storage across restarts. Other scripts can drive the mod through exports: `tesla_autopilot.engage`, `tesla_autopilot.disengage`, `tesla_autopilot.status`, `tesla_autopilot.cruise`.
 
@@ -68,6 +68,7 @@ packages/tesla_autopilot/
   vise.mod.json               VISE package manifest ("vise.mod.v1", version 1.0.0)
   scripts/main.luau           entry: tick loop, hotkeys, menu hooks, cleanup
   scripts/lib/core.luau       safe native wrappers, heading math, road-node + waypoint queries
+  scripts/lib/plan.luau       pure planning math: branch score, lane point, lead/limit, compass (no requires)
   scripts/lib/config.luau     defaults, storage, cruise clamps
   scripts/lib/nav.luau        road-node probing, branch scoring, GPS route slot
   scripts/lib/traffic.luau    vehicle pool scan, lead detection, speed/brake limit
@@ -104,6 +105,7 @@ install.ps1                   copies the package into a runner folder
 
 ## Changelog
 
+- **1.1.0** — pure planning module `plan.luau` (branch scoring, lane point, traffic lead/limit, corner cap, compass) with the tests driving it directly; planner remembers the last road node so a dead end cannot ping-pong; HUD additions: Tesla T mark, heading compass readout, gear D/R/P from the signed speed vector, top-right navigation card with live turn arrow (straight/left/right), pulsing `KEEP HANDS READY` nag after 30 s engaged; cruise changes logged; `tesla_autopilot:*` events emitted on VISE's event bus.
 - **1.0.0** — first release: Autopilot engage/disengage on Alt+P, road-node pure-pursuit steering with branch scoring, cruise speed with corner slowdown, traffic-aware braking off the VISE vehicle pool, map-waypoint navigation with GPS route + arrival stop, Tesla-style HUD (top-down car, lane lines, projected vehicles, speed cluster, cruise, autosteer bar, distance/ETA, state pill), overlay settings window, vise-menu page, storage persistence, exports, offline tests and CI.
 
 ## License

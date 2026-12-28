@@ -13,6 +13,7 @@
 local Core = require("@/core")
 local Config = require("@/config")
 local Nav = require("@/nav")
+local Plan = require("@/plan")
 local Traffic = require("@/traffic")
 
 local Drive = {}
@@ -25,7 +26,7 @@ Drive.TARGET_LOST_M = 42.0 -- target this far away means we are off the plan
 Drive.REVALIDATE_S = 2.0 -- re-check the target against the road every so often
 Drive.STUCK_MIN_SPEED_MPS = 0.30
 Drive.STUCK_GIVE_UP_S = 18.0
-Drive.ENGINE_START_STEP = true
+Drive.NAG_AFTER_S = 30.0 -- "hands on the wheel" nag, like the real thing
 
 Drive.info = {
     engaged = false,
@@ -35,6 +36,11 @@ Drive.info = {
     speed_kmh = 0.0,
     cruise_kmh = 60.0,
     heading = 0.0,
+    compass = "N",
+    gear = "P",
+    turn = "straight",
+    nag = false,
+    engaged_s = 0.0,
     x = 0.0,
     y = 0.0,
     z = 0.0,
@@ -60,6 +66,9 @@ local scan_in = 0.0
 local revalidate_in = 0.0
 local stuck_time = 0.0
 local stuck_replanned = false
+local prev_choice = nil -- the last road node we targeted, to avoid U-turns
+local engaged_s = 0.0
+local nagged = false
 local vehicles = {}
 local lead = nil
 local gps_route_on = false
@@ -71,6 +80,9 @@ local function event(name, payload)
     local fn = Drive.on_event
     if fn ~= nil then
         pcall(fn, name, payload)
+    end
+    if vise.events ~= nil and vise.events.emit ~= nil then
+        pcall(vise.events.emit, "tesla_autopilot:" .. name, payload)
     end
 end
 
@@ -86,6 +98,9 @@ local function reset_runtime()
     revalidate_in = 0.0
     stuck_time = 0.0
     stuck_replanned = false
+    prev_choice = nil
+    engaged_s = 0.0
+    nagged = false
     vehicles = {}
     lead = nil
 end
@@ -113,8 +128,9 @@ local function replan(px, py, pz, ph, speed, destination)
         node = Core.nearest_road_node(px, py, pz)
     end
     if node ~= nil then
-        local next_node = Nav.next_node(node, destination)
+        local next_node = Nav.next_node(node, destination, prev_choice)
         if next_node ~= nil then
+            prev_choice = next_node
             return next_node, "node"
         end
         -- No branch found (dead end or sparse grid): keep heading to the node.
@@ -339,6 +355,22 @@ function Drive.tick(ped, veh, step)
     info.speed_mps = speed
     info.speed_kmh = speed * 3.6
     info.engaged = engaged
+    info.compass = Plan.compass(ph)
+
+    -- Gear: signed forward speed tells drive from reverse; standstill is P.
+    local fwd_speed = speed
+    local ok_v, vx, vy = Core.call("ENTITY::GET_ENTITY_SPEED_VECTOR", "h,b->v3", veh, false)
+    if ok_v and Core.finite(vx) and Core.finite(vy) then
+        local fx, fy = Core.forward(ph)
+        fwd_speed = vx * fx + vy * fy
+    end
+    if speed < 0.25 and not engaged then
+        info.gear = "P"
+    elseif fwd_speed < -0.5 then
+        info.gear = "R"
+    else
+        info.gear = "D"
+    end
 
     -- Nearby vehicles for the HUD and the traffic cap.
     scan_in -= step
@@ -358,7 +390,19 @@ function Drive.tick(ped, veh, step)
         info.dest = nil
         info.dest_dist = nil
         info.eta_s = nil
+        info.steer_error = 0.0
+        info.turn = "straight"
+        info.nag = false
+        info.engaged_s = 0.0
         return
+    end
+
+    engaged_s += step
+    info.engaged_s = engaged_s
+    info.nag = engaged_s >= Drive.NAG_AFTER_S
+    if info.nag and not nagged then
+        nagged = true
+        event("log", "hands on the wheel")
     end
 
     control_in -= step
@@ -382,6 +426,13 @@ function Drive.tick(ped, veh, step)
         info.steer_error = Core.angle_delta(ph, Core.bearing(px, py, tx, ty))
     else
         info.steer_error = 0.0
+    end
+    if info.steer_error > 0.30 then
+        info.turn = "left"
+    elseif info.steer_error < -0.30 then
+        info.turn = "right"
+    else
+        info.turn = "straight"
     end
     info.status = if phase == "brake" then "Braking"
         elseif phase == "stopping" then "Arriving"

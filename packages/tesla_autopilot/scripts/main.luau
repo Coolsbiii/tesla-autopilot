@@ -73,6 +73,7 @@ end
 
 local function do_cruise(delta)
     Config.step_cruise(delta)
+    Core.log(string.format("cruise %d km/h", math.floor(Config.get("cruise.kmh") + 0.5)))
     cruise_toast()
 end
 
@@ -195,6 +196,11 @@ local function publish_hud()
     dst.speed_kmh = src.speed_kmh
     dst.cruise_kmh = src.cruise_kmh
     dst.steer_error = src.steer_error
+    dst.compass = src.compass
+    dst.gear = src.gear
+    dst.turn = src.turn
+    dst.nag = src.nag
+    dst.engaged_s = src.engaged_s
     dst.road_mode = src.road_mode
     dst.dest = src.dest
     dst.dest_dist = src.dest_dist

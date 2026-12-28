@@ -25,6 +25,11 @@ Menu.hud = {
     speed_kmh = 0.0,
     cruise_kmh = 60.0,
     steer_error = 0.0,
+    compass = "N",
+    gear = "P",
+    turn = "straight",
+    nag = false,
+    engaged_s = 0.0,
     road_mode = "idle",
     dest = nil,
     dest_dist = nil,
@@ -242,6 +247,28 @@ local function draw_vehicle_box(cx, cy, s, lead_flag)
     rect_outline(bx, by, bw, bh, r, g, b, 0.85, 6.0 * s, 1.5)
 end
 
+-- Turn arrow for the navigation card: straight up, bend left, bend right.
+local function draw_turn_arrow(cx, cy, s, turn, r, g, b)
+    local function line(x1, y1, x2, y2)
+        vise.ui.draw_line(x1, y1, x2, y2, r, g, b, 0.95, 4.0)
+    end
+    if turn == "left" then
+        line(cx + 8.0 * s, cy + 18.0 * s, cx + 8.0 * s, cy - 4.0 * s)
+        line(cx + 8.0 * s, cy - 4.0 * s, cx - 14.0 * s, cy - 4.0 * s)
+        line(cx - 14.0 * s, cy - 4.0 * s, cx - 6.0 * s, cy - 11.0 * s)
+        line(cx - 14.0 * s, cy - 4.0 * s, cx - 6.0 * s, cy + 3.0 * s)
+    elseif turn == "right" then
+        line(cx - 8.0 * s, cy + 18.0 * s, cx - 8.0 * s, cy - 4.0 * s)
+        line(cx - 8.0 * s, cy - 4.0 * s, cx + 14.0 * s, cy - 4.0 * s)
+        line(cx + 14.0 * s, cy - 4.0 * s, cx + 6.0 * s, cy - 11.0 * s)
+        line(cx + 14.0 * s, cy - 4.0 * s, cx + 6.0 * s, cy + 3.0 * s)
+    else
+        line(cx, cy + 18.0 * s, cx, cy - 14.0 * s)
+        line(cx, cy - 14.0 * s, cx - 8.0 * s, cy - 5.0 * s)
+        line(cx, cy - 14.0 * s, cx + 8.0 * s, cy - 5.0 * s)
+    end
+end
+
 function Menu.draw_hud()
     local hud = Menu.hud
     if not hud.show or vise.ui == nil then
@@ -271,8 +298,10 @@ function Menu.draw_hud()
     rect_outline(px, py, pw, ph, 0.20, 0.24, 0.32, 0.55, 18.0 * s, 1.0)
     vise.ui.draw_rect(px + 16.0 * s, py, pw - 32.0 * s, 2.0 * s, accent_r, accent_g, accent_b, 0.85, 1.0)
 
-    -- Header: wordmark + state pill.
-    text_px(px + 16.0 * s, py + 14.0 * s, "T E S L A   A U T O P I L O T", 12.0 * s, 0.82, 0.86, 0.94, 0.95, 2.0, 0)
+    -- Header: T mark + wordmark + state pill.
+    vise.ui.draw_rect(px + 16.0 * s, py + 13.0 * s, 14.0 * s, 3.0 * s, 0.86, 0.90, 0.97, 0.95, 1.5 * s)
+    vise.ui.draw_rect(px + 21.5 * s, py + 16.0 * s, 3.0 * s, 11.0 * s, 0.86, 0.90, 0.97, 0.95, 1.0 * s)
+    text_px(px + 36.0 * s, py + 14.0 * s, "TESLA  AUTOPILOT", 12.0 * s, 0.82, 0.86, 0.94, 0.95, 2.0, 0)
     local pill_w, pill_h = 96.0 * s, 24.0 * s
     local pill_x = px + pw - pill_w - 14.0 * s
     local pill_y = py + 10.0 * s
@@ -287,6 +316,7 @@ function Menu.draw_hud()
     -- Driving scene: top-down road with the ego car at the bottom.
     local cx = px + pw * 0.5
     local scene_top = py + 48.0 * s
+    text_px(cx, scene_top - 16.0 * s, "HDG  " .. tostring(hud.compass or "N"), 10.0 * s, 0.62, 0.66, 0.76, 0.92, 1.0, 1)
     local scene_h = 252.0 * s
     local ego_y = scene_top + scene_h - 46.0 * s
     local lane_color_r, lane_color_g, lane_color_b = 0.42, 0.46, 0.55
@@ -361,7 +391,7 @@ function Menu.draw_hud()
     local speed_y = py + ph - 118.0 * s
     text_px(px + 22.0 * s, speed_y, string.format("%.0f", shown), 54.0 * s, 0.98, 0.99, 1.0, 1.0, 2.0, 0)
     text_px(px + 22.0 * s + 78.0 * s, speed_y + 34.0 * s, unit, 11.0 * s, 0.66, 0.70, 0.80, 0.95, 1.0, 0)
-    text_px(px + 22.0 * s + 6.0 * s, speed_y + 62.0 * s, "GEAR  D", 12.0 * s, 0.72, 0.76, 0.86, 0.95, 1.0, 0)
+    text_px(px + 22.0 * s + 6.0 * s, speed_y + 62.0 * s, "GEAR  " .. tostring(hud.gear or "D"), 12.0 * s, 0.72, 0.76, 0.86, 0.95, 1.0, 0)
 
     -- Cruise set speed + autosteer bar on the right side of the cluster.
     local rcx = px + pw - 24.0 * s
@@ -394,6 +424,21 @@ function Menu.draw_hud()
     local foot_y = py + ph - 24.0 * s
     text_px(px + 22.0 * s, foot_y, "Alt+Q HUD  ·  Alt+Z / Alt+M speed  ·  Alt+V traffic", 10.0 * s, 0.48, 0.52, 0.60, 0.9, 0.0, 0)
 
+    -- Top-right navigation card (turn arrow, distance, ETA).
+    if hud.dest_dist ~= nil then
+        local nw, nh = 236.0 * s, 140.0 * s
+        local nx = vw - nw - 26.0 * s
+        local ny = 26.0 * s
+        vise.ui.draw_rect(nx, ny, nw, nh, 0.035, 0.042, 0.058, 0.82, 18.0 * s)
+        rect_outline(nx, ny, nw, nh, 0.20, 0.24, 0.32, 0.55, 18.0 * s, 1.0)
+        draw_turn_arrow(nx + 52.0 * s, ny + 62.0 * s, s, hud.turn or "straight", accent_r, accent_g, accent_b)
+        text_px(nx + 100.0 * s, ny + 28.0 * s, "DESTINATION", 10.0 * s, 0.62, 0.66, 0.76, 0.95, 1.0, 0)
+        text_px(nx + 100.0 * s, ny + 44.0 * s, string.format("%.0f m", hud.dest_dist or 0.0), 26.0 * s, 0.30, 0.86, 0.62, 0.98, 2.0, 0)
+        local eta2 = hud.eta_s or 0.0
+        text_px(nx + 100.0 * s, ny + 78.0 * s, string.format("ETA %02d:%02d", math.floor(eta2 / 60.0), math.floor(eta2 % 60.0)), 12.0 * s, 0.72, 0.86, 0.98, 0.95, 1.0, 0)
+        text_px(nx + 18.0 * s, ny + 114.0 * s, string.format("ROAD %s  ·  HDG %s", string.upper(hud.road_mode or "free"), tostring(hud.compass or "N")), 10.0 * s, 0.62, 0.66, 0.76, 0.9, 0.0, 0)
+    end
+
     -- Top-centre engagement banner.
     local bw, bh = 268.0 * s, 40.0 * s
     local bx = vw * 0.5 - bw * 0.5
@@ -402,10 +447,16 @@ function Menu.draw_hud()
     if engaged then
         br, bg, bb = 0.10, 0.34, 0.72
     end
+    local banner = if engaged then ("AUTOPILOT  ·  " .. string.upper(hud.status)) else "AUTOPILOT READY  ·  ALT+P"
+    local banner_a = 0.97
+    if engaged and hud.nag then
+        banner = "AUTOPILOT  ·  KEEP HANDS READY"
+        br, bg, bb = 0.42, 0.30, 0.08
+        banner_a = 0.55 + 0.45 * math.abs(math.sin((hud.engaged_s or 0.0) * 3.14159 * 1.5))
+    end
     vise.ui.draw_rect(bx, by, bw, bh, br, bg, bb, 0.92, 20.0 * s)
     rect_outline(bx, by, bw, bh, accent_r, accent_g, accent_b, 0.65, 20.0 * s, 1.5)
-    local banner = if engaged then ("AUTOPILOT  ·  " .. string.upper(hud.status)) else "AUTOPILOT READY  ·  ALT+P"
-    text_px(bx + bw * 0.5, by + 12.0 * s, banner, 13.0 * s, 0.96, 0.98, 1.0, 0.97, 2.0, 1)
+    text_px(bx + bw * 0.5, by + 12.0 * s, banner, 13.0 * s, 0.96, 0.98, 1.0, banner_a, 2.0, 1)
 end
 
 if vise.ui ~= nil and vise.ui.on_hud ~= nil then

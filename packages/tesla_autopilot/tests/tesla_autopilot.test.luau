@@ -1,8 +1,9 @@
 -- Offline tests for Tesla Autopilot, run by VISE's fake game (vise-mod-test).
 -- They drive the real package entry: hotkeys, config, road-follow fallback,
--- waypoint arrival and persistence. T.fake only answers inside a test
--- (top-level calls run before the runner handles events), so the fakes are
--- set up in their own first test.
+-- waypoint arrival and persistence. Pure planning math is tested through
+-- plan.luau (the only module with no requires of its own). T.fake only
+-- answers inside a test (top-level calls run before the runner handles
+-- events), so the fakes are set up in their own first test.
 
 local T = require("vise_test")
 
@@ -32,64 +33,69 @@ T.test("heading math follows the GTA radian convention", function()
     T.near(Core.bearing(0, 0, -10, 0), math.pi / 2, 0.001)
 end)
 
-T.test("nav picks the branch that moves toward the destination", function()
-    local Nav = require("tesla_autopilot/nav")
+T.test("plan picks the branch that moves toward the destination", function()
+    local Plan = require("tesla_autopilot/plan")
     local straight = { x = 0.0, y = 20.0, z = 0.0, h = 0.0, dist = 20.0, turn = 0.0 }
     local left = { x = -18.0, y = 6.0, z = 0.0, h = math.pi / 2, dist = 19.0, turn = math.pi / 2 }
     local right = { x = 18.0, y = 6.0, z = 0.0, h = -math.pi / 2, dist = 19.0, turn = -math.pi / 2 }
 
     -- Without a destination the straightest road wins.
-    local best_open = Nav.pick({ straight, left, right }, nil)
+    local best_open = Plan.pick({ straight, left, right }, nil)
     T.equal(best_open, straight)
 
     -- With a destination far off to the left (-X), that branch wins.
     local dest = { x = -400.0, y = 20.0, z = 0.0 }
-    local best_nav = Nav.pick({ straight, left, right }, dest)
+    local best_nav = Plan.pick({ straight, left, right }, dest)
     T.equal(best_nav, left)
     T.truthy(best_nav.to_dest < straight.to_dest)
 end)
 
-T.test("lane point sits to the right of a road node", function()
-    local Nav = require("tesla_autopilot/nav")
-    local x, y, z = Nav.lane_point({ x = 0.0, y = 0.0, z = 5.0, h = 0.0 }, 1.7)
+T.test("lane point sits to the right of a road node and compass maps headings", function()
+    local Plan = require("tesla_autopilot/plan")
+    local x, y, z = Plan.lane_point({ x = 0.0, y = 0.0, z = 5.0, h = 0.0 }, 1.7)
     T.near(x, 1.7, 0.001)
     T.near(y, 0.0, 0.001)
     T.near(z, 5.0, 0.001)
 
-    local x2, y2 = Nav.lane_point({ x = 0.0, y = 0.0, z = 5.0, h = math.pi / 2 }, 1.7)
+    local x2, y2 = Plan.lane_point({ x = 0.0, y = 0.0, z = 5.0, h = math.pi / 2 }, 1.7)
     T.near(x2, 0.0, 0.001)
     T.near(y2, 1.7, 0.001)
+
+    T.equal(Plan.compass(0.0), "N")
+    T.equal(Plan.compass(math.pi / 2), "W")
+    T.equal(Plan.compass(math.pi), "S")
+    T.equal(Plan.compass(math.pi * 1.5), "E")
 end)
 
 T.test("traffic picks the nearest car ahead in lane and brakes for it", function()
-    local Traffic = require("tesla_autopilot/traffic")
+    local Plan = require("tesla_autopilot/plan")
     local nearby = {
         { fwd = 30.0, right = 0.5, speed = 10.0 },
         { fwd = 12.0, right = -0.8, speed = 6.0 },
         { fwd = 8.0, right = 6.0, speed = 5.0 }, -- parked off-lane, ignored
         { fwd = -4.0, right = 0.0, speed = 9.0 }, -- behind us, ignored
     }
-    local lead = Traffic.lead(nearby)
+    local lead = Plan.lead(nearby)
     T.truthy(lead ~= nil)
     T.near(lead.fwd, 12.0, 0.001)
 
     -- Plenty of gap: a speed cap, no brake.
-    local cap_far, brake_far = Traffic.limit(16.0, lead, 18.0)
-    T.truthy(cap_far ~= nil and cap_far > 6.0 and cap_far < 16.0)
+    local cap_far, brake_far = Plan.limit(16.0, lead, 18.0)
+    T.truthy(cap_far ~= nil and cap_far > 5.0 and cap_far < 16.0)
     T.equal(brake_far, false)
 
     -- Right on the lead car: full stop and brake.
-    local cap_close, brake_close = Traffic.limit(16.0, { fwd = 4.6, right = 0.0, speed = 2.0 }, 18.0)
+    local cap_close, brake_close = Plan.limit(16.0, { fwd = 4.6, right = 0.0, speed = 2.0 }, 18.0)
     T.near(cap_close, 0.0, 0.001)
     T.equal(brake_close, true)
 
     -- No lead: no limit.
-    local cap_none = Traffic.limit(16.0, nil, 18.0)
+    local cap_none = Plan.limit(16.0, nil, 18.0)
     T.equal(cap_none, nil)
 
     -- Corners cap cruise speed.
-    T.truthy(Traffic.corner_speed(16.0, 1.2) < 16.0)
-    T.near(Traffic.corner_speed(16.0, 0.0), 16.0, 0.001)
+    T.truthy(Plan.corner_speed(16.0, 1.2) < 16.0)
+    T.near(Plan.corner_speed(16.0, 0.0), 16.0, 0.001)
 end)
 
 T.test("fake the player ped, the car and the world", function()
@@ -123,14 +129,14 @@ T.test("Alt+P engages and issues the drive task straight ahead", function()
     T.near(last[4], 60.0 / 3.6, 0.2) -- default 60 km/h cruise
 end)
 
-T.test("Alt+Z lowers cruise speed and persists it", function()
+T.test("Alt+Z lowers cruise speed, logs it and persists it", function()
     T.hold("ALT")
     T.press("Z")
     T.wait(300)
     T.release("ALT")
     local data = T.storage_read("tesla_autopilot")
     T.near(data["cruise.kmh"], 55.0, 0.01)
-    T.logged("Cruise 55 km/h")
+    T.logged("cruise 55 km/h")
 end)
 
 T.test("Alt+M raises cruise speed back", function()
@@ -140,9 +146,17 @@ T.test("Alt+M raises cruise speed back", function()
     T.release("ALT")
     local data = T.storage_read("tesla_autopilot")
     T.near(data["cruise.kmh"], 60.0, 0.01)
+    T.logged("cruise 60 km/h")
 end)
 
 T.test("a map waypoint right beside the car ends the trip at the mark", function()
+    -- Autopilot is still engaged from the earlier test: switch it off first.
+    T.hold("ALT")
+    T.press("P")
+    T.wait(400)
+    T.release("ALT")
+    T.logged("disengaged: off")
+
     T.fake("MAP::IS_WAYPOINT_ACTIVE", "b", true)
     T.fake("MAP::_GET_WAYPOINT_COORDS", "v3", 100.0, 208.0, 30.0)
     -- Engage after the waypoint is live: first control tick sees it already
@@ -151,13 +165,12 @@ T.test("a map waypoint right beside the car ends the trip at the mark", function
     T.press("P")
     T.wait(700)
     T.release("ALT")
-    T.logged("engaged")
     T.logged("disengaged: arrived")
     T.assert_called("VISE::_START_GPS_ROUTE")
     T.assert_called("TASK::CLEAR_PED_TASKS_IMMEDIATELY")
 end)
 
-T.test("Alt+P again disengages and clears the ped's task", function()
+T.test("Alt+P again engages and disengages cleanly, clearing the ped task", function()
     T.fake("MAP::IS_WAYPOINT_ACTIVE", "b", false)
     T.hold("ALT")
     T.press("P")

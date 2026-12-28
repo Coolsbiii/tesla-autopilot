@@ -4,14 +4,16 @@
 --
 -- The probe only needs PATH::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING (position +
 -- road heading out): no node ids, no raw memory, no route table. Each probe
--- point is placed ~14 m from the node in a fan of headings, and the closest
+-- point is placed 14-26 m from the node in a fan of headings, and the closest
 -- node to each probe point is the next node along that road branch.
+-- Scoring itself lives in plan.luau (pure, require-free).
 
 local Core = require("@/core")
+local Plan = require("@/plan")
 
 local Nav = {}
 
-Nav.PROBE_ANGLES_DEG = { 0.0, 24.0, -24.0, 48.0, -48.0, 86.0, -86.0 }
+Nav.PROBE_ANGLES_DEG = { 0.0, 24.0, -24.0, 48.0, -48.0, 86.0, -86.0, 130.0, -130.0 }
 Nav.PROBE_STEP_M = 14.0
 Nav.PROBE_FAR_STEP_M = 26.0
 Nav.MIN_HOP_M = 4.0
@@ -19,13 +21,13 @@ Nav.MAX_HOP_M = 34.0
 Nav.DEDUPE_M = 3.0
 Nav.MIN_FORWARD_COS = -0.10 -- reject branches that face back down the road
 Nav.MIN_LANE_COS = 0.34 -- branch road heading must roughly follow its direction
+Nav.VISITED_M = 5.0 -- a branch this close to the node we came from is a U-turn
 
 local DEG = math.pi / 180.0
 
 -- A point on the right-hand lane beside a road node centre.
 function Nav.lane_point(node, lane_offset)
-    local x, y = Core.offset(node.x, node.y, node.h, 0.0, lane_offset or 0.0)
-    return x, y, node.z
+    return Plan.lane_point(node, lane_offset)
 end
 
 -- Probes the node's neighbourhood and returns distinct reachable next nodes.
@@ -75,40 +77,32 @@ function Nav.candidates_from_node(node)
     return out
 end
 
--- Scores one candidate: straight continuation is cheap, progress toward the
--- destination is worth much more when far away (so routes bend toward it),
--- while a destination right beside us lets the turn penalty pick the road.
-function Nav.score(cand, destination)
-    local score = -math.abs(cand.turn or 0.0) * 0.55
-    if destination ~= nil then
-        local to_dest = Core.dist2d(cand.x, cand.y, destination.x, destination.y)
-        cand.to_dest = to_dest
-        score -= to_dest * 0.08
+-- Drops candidates that sit on the node we just drove from, so the planner
+-- cannot ping-pong between two nodes at a dead end.
+function Nav.without_previous(cands, previous)
+    if previous == nil then
+        return cands
     end
-    return score
-end
-
--- Picks the best candidate out of a list (returns nil when empty).
-function Nav.pick(cands, destination)
-    local best = nil
-    local best_score = nil
+    local out = {}
     for _, cand in ipairs(cands) do
-        local s = Nav.score(cand, destination)
-        if best == nil or s > best_score then
-            best = cand
-            best_score = s
+        if Core.dist2d(cand.x, cand.y, previous.x, previous.y) >= Nav.VISITED_M then
+            out[#out + 1] = cand
         end
     end
-    return best
+    -- If everything was filtered (tiny roundabout), keep the original list.
+    if #out == 0 then
+        return cands
+    end
+    return out
 end
 
 -- Chooses the next node to drive to, from a starting node.
-function Nav.next_node(from_node, destination)
+function Nav.next_node(from_node, destination, previous)
     if from_node == nil then
         return nil
     end
-    local cands = Nav.candidates_from_node(from_node)
-    return Nav.pick(cands, destination)
+    local cands = Nav.without_previous(Nav.candidates_from_node(from_node), previous)
+    return Plan.pick(cands, destination)
 end
 
 -- Finds the node ahead of a position along a heading (or nil when off grid).
